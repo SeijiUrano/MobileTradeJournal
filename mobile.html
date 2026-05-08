@@ -1,0 +1,1100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Trade Journal">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230d0f12'/><text y='.9em' font-size='80' x='10'>📈</text></svg>">
+  <title>Trade Journal</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <style>
+    :root {
+      --bg: #0d0f12;
+      --bg-2: #151a20;
+      --bg-3: #1e252e;
+      --border: #2a313b;
+      --text: #e6e6e6;
+      --muted: #8a93a0;
+      --green: #26d07c;
+      --amber: #ffa726;
+      --red: #ef5350;
+      --blue: #4fc3f7;
+      --safe: env(safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif; font-size: 15px; overscroll-behavior: none; }
+
+    /* Layout */
+    #app { display: flex; flex-direction: column; height: 100vh; height: -webkit-fill-available; }
+    #sync-bar { background: var(--bg-2); border-bottom: 1px solid var(--border); padding: 8px 16px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; padding-top: max(8px, env(safe-area-inset-top)); }
+    #content { flex: 1; overflow-y: auto; padding: 16px 16px; padding-bottom: calc(72px + var(--safe)); -webkit-overflow-scrolling: touch; }
+    #nav { position: fixed; bottom: 0; left: 0; right: 0; background: var(--bg-2); border-top: 1px solid var(--border); display: flex; padding-bottom: var(--safe); z-index: 100; }
+    .nav-btn { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 0; color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase; border: none; background: none; cursor: pointer; transition: color 0.15s; }
+    .nav-btn.active { color: var(--amber); }
+    .nav-btn svg { width: 22px; height: 22px; }
+
+    /* Sync bar */
+    .sync-status { font-size: 12px; color: var(--muted); }
+    .sync-status.online { color: var(--green); }
+    .sync-status.offline { color: var(--amber); }
+    .sync-status.error { color: var(--red); }
+    .sync-btn { background: var(--bg-3); border: 1px solid var(--border); color: var(--text); padding: 5px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .sync-btn:active { opacity: 0.7; }
+    .sync-btn.spinning { opacity: 0.5; pointer-events: none; }
+
+    /* Cards */
+    .card { background: var(--bg-2); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+    .card-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: var(--muted); margin-bottom: 12px; }
+    .card h2 { font-size: 16px; font-weight: 700; color: var(--amber); margin-bottom: 12px; }
+
+    /* Stats grid */
+    .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .stat-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+    .stat-box { background: var(--bg-3); border-radius: 10px; padding: 12px 14px; }
+    .stat-label { font-size: 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px; }
+    .stat-value { font-size: 24px; font-weight: 700; font-family: 'SF Mono', 'Menlo', monospace; line-height: 1.1; }
+    .stat-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .stat-value.lg { font-size: 32px; }
+    .stat-value.sm { font-size: 18px; }
+
+    /* Colors */
+    .green { color: var(--green); }
+    .amber { color: var(--amber); }
+    .red { color: var(--red); }
+    .blue { color: var(--blue); }
+    .muted { color: var(--muted); }
+    .mono { font-family: 'SF Mono', 'Menlo', monospace; }
+
+    /* Goal bars */
+    .goal-row { margin-bottom: 14px; }
+    .goal-row:last-child { margin-bottom: 0; }
+    .goal-header { display: flex; justify-content: space-between; margin-bottom: 5px; font-size: 13px; }
+    .goal-bar-bg { background: var(--bg-3); height: 8px; border-radius: 4px; overflow: hidden; }
+    .goal-bar-fill { height: 100%; background: linear-gradient(90deg, var(--amber), #ffcc02); border-radius: 4px; transition: width 0.4s ease; }
+    .goal-bar-fill.hit { background: linear-gradient(90deg, var(--green), #4ade80); }
+    .goal-bar-fill.neg { background: linear-gradient(90deg, var(--red), #f87171); }
+
+    /* Heatmap */
+    .heatmap-wrap { width: 100%; }
+    .heatmap-grid { display: grid; gap: 4px; margin: 0 auto; }
+    .hm-cell { aspect-ratio: 1; min-height: 32px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; font-family: 'SF Mono', monospace; cursor: default; }
+    .hm-day-label { font-size: 10px; color: var(--muted); font-weight: 700; text-align: center; padding-bottom: 4px; }
+    .hm-month-label { font-size: 10px; color: var(--amber); font-weight: 700; display: flex; align-items: center; justify-content: flex-end; padding-right: 6px; }
+
+    /* Behavior bars */
+    .behavior-row { margin-bottom: 14px; }
+    .behavior-header { display: flex; justify-content: space-between; margin-bottom: 5px; }
+    .behavior-name { font-size: 13px; font-weight: 600; }
+    .behavior-rate { font-size: 13px; font-family: 'SF Mono', monospace; }
+
+    /* Profitability card */
+    .prof-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    .prof-item { text-align: center; }
+    .prof-label { font-size: 10px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 3px; }
+    .prof-val { font-size: 20px; font-weight: 700; font-family: 'SF Mono', monospace; }
+
+    /* Score letter */
+    .score-letter { font-size: 52px; font-weight: 800; font-family: 'SF Mono', monospace; line-height: 1; text-align: center; }
+
+    /* Score components */
+    .score-components { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .score-comp { text-align: center; }
+    .score-comp-label { font-size: 9px; color: var(--muted); font-weight: 700; text-transform: uppercase; margin-bottom: 3px; }
+    .score-comp-val { font-size: 14px; font-weight: 700; font-family: 'SF Mono', monospace; }
+
+    /* Badge */
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
+    .badge-green { background: rgba(38,208,124,0.15); color: var(--green); }
+    .badge-amber { background: rgba(255,167,38,0.15); color: var(--amber); }
+    .badge-red { background: rgba(239,83,80,0.15); color: var(--red); }
+
+    /* Divider */
+    .divider { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
+
+    /* Empty state */
+    .empty { color: var(--muted); font-size: 13px; text-align: center; padding: 20px 0; }
+
+    /* Tab pane */
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* Chart container */
+    .chart-box { position: relative; height: 160px; margin-top: 12px; }
+
+    /* Section header */
+    .section-head { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: var(--amber); margin: 16px 0 8px; }
+
+    /* Pre-market text */
+    .pm-text { font-size: 13px; line-height: 1.6; color: var(--text); white-space: pre-wrap; word-break: break-word; }
+
+    /* Streak ring */
+    .streak-ring { display: flex; justify-content: center; align-items: center; margin: 8px 0; }
+
+    /* Trades list */
+    .trade-row { background: var(--bg-3); border-radius: 10px; padding: 12px 14px; margin-bottom: 8px; }
+    .trade-row-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .trade-ticker { font-size: 15px; font-weight: 700; font-family: 'SF Mono', monospace; }
+    .trade-pnl { font-size: 17px; font-weight: 700; font-family: 'SF Mono', monospace; }
+    .trade-meta { font-size: 11px; color: var(--muted); }
+
+    /* Page title */
+    .page-title { font-size: 22px; font-weight: 800; margin-bottom: 16px; }
+
+    /* Markdown body */
+    .md-body { font-size: 14px; line-height: 1.6; word-wrap: break-word; }
+    .md-body h1 { font-size: 20px; font-weight: 800; color: var(--amber); margin: 0 0 12px; line-height: 1.2; }
+    .md-body h2 { font-size: 16px; font-weight: 700; color: var(--amber); margin: 18px 0 8px; line-height: 1.3; }
+    .md-body h3 { font-size: 14px; font-weight: 700; color: var(--text); margin: 14px 0 6px; }
+    .md-body h4 { font-size: 13px; font-weight: 700; color: var(--muted); margin: 12px 0 4px; }
+    .md-body p { margin: 8px 0; }
+    .md-body strong { color: var(--text); font-weight: 700; }
+    .md-body em { color: var(--muted); font-style: italic; }
+    .md-body ul, .md-body ol { padding-left: 22px; margin: 8px 0; }
+    .md-body li { margin: 4px 0; }
+    .md-body hr { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
+    .md-body code { background: var(--bg-3); padding: 2px 6px; border-radius: 4px; font-family: 'SF Mono', monospace; font-size: 12px; color: var(--amber); }
+    .md-body pre { background: var(--bg-3); border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 10px 0; }
+    .md-body pre code { background: none; padding: 0; color: var(--text); }
+    .md-body blockquote { border-left: 3px solid var(--amber); padding-left: 12px; margin: 10px 0; color: var(--muted); }
+    .md-body table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 12px; display: block; overflow-x: auto; }
+    .md-body th, .md-body td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+    .md-body th { color: var(--amber); font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .md-body a { color: var(--blue); text-decoration: none; }
+
+    /* Report list */
+    .report-row { display: flex; justify-content: space-between; align-items: center; background: var(--bg-3); border-radius: 10px; padding: 12px 14px; margin-bottom: 8px; cursor: pointer; }
+    .report-row:active { background: var(--border); }
+    .report-name { font-size: 13px; font-weight: 600; }
+    .report-date { font-size: 11px; color: var(--muted); margin-top: 2px; font-family: 'SF Mono', monospace; }
+    .report-arrow { color: var(--muted); font-size: 20px; }
+
+    /* Back button */
+    .back-btn { display: inline-flex; align-items: center; gap: 6px; background: var(--bg-3); border: 1px solid var(--border); color: var(--text); padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; margin-bottom: 12px; }
+    .back-btn:active { opacity: 0.7; }
+
+    /* No data */
+    #no-data { text-align: center; padding: 40px 20px; }
+    #no-data h2 { font-size: 20px; font-weight: 700; margin-bottom: 12px; color: var(--amber); }
+    #no-data p { font-size: 14px; color: var(--muted); line-height: 1.6; margin-bottom: 8px; }
+    #no-data code { background: var(--bg-3); padding: 2px 6px; border-radius: 4px; font-family: 'SF Mono', monospace; font-size: 13px; color: var(--text); }
+  </style>
+</head>
+<body>
+<div id="app">
+  <!-- Sync bar -->
+  <div id="sync-bar">
+    <div>
+      <div style="font-size:13px; font-weight:700; color:var(--amber);">Trade Journal</div>
+      <div id="sync-status" class="sync-status">Loading…</div>
+    </div>
+    <button class="sync-btn" id="sync-btn" onclick="syncNow()">↻ Sync</button>
+  </div>
+
+  <!-- Main content -->
+  <div id="content">
+    <!-- No data state -->
+    <div id="no-data" style="display:none;">
+      <h2>No Data</h2>
+      <p>Open this page while connected to the same WiFi as your Mac, then tap Sync.</p>
+      <p>Mac server: <code id="server-hint">http://[mac-ip]:7777/mobile.html</code></p>
+    </div>
+
+    <!-- Home tab -->
+    <div id="tab-home" class="tab-pane active">
+      <div id="home-content"></div>
+    </div>
+
+    <!-- Performance tab -->
+    <div id="tab-performance" class="tab-pane">
+      <div id="perf-content"></div>
+    </div>
+
+    <!-- Consistency tab -->
+    <div id="tab-consistency" class="tab-pane">
+      <div id="cons-content"></div>
+    </div>
+
+    <!-- Reports tab -->
+    <div id="tab-reports" class="tab-pane">
+      <div id="reports-content"></div>
+    </div>
+  </div>
+
+  <!-- Bottom nav -->
+  <nav id="nav">
+    <button class="nav-btn active" id="nav-home" onclick="switchTab('home')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9,22 9,12 15,12 15,22"/></svg>
+      Home
+    </button>
+    <button class="nav-btn" id="nav-performance" onclick="switchTab('performance')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+      Performance
+    </button>
+    <button class="nav-btn" id="nav-consistency" onclick="switchTab('consistency')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+      Consistency
+    </button>
+    <button class="nav-btn" id="nav-reports" onclick="switchTab('reports')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+      Reports
+    </button>
+  </nav>
+</div>
+
+<script>
+/* =====================================================================
+   STATE & SYNC
+   ===================================================================== */
+let state = null;
+let serverUrl = localStorage.getItem('serverUrl') || '';
+let lastSynced = localStorage.getItem('lastSynced') || null;
+let activeTab = 'home';
+let equityChart = null;
+let cachedReports = (() => { try { return JSON.parse(localStorage.getItem('reports') || '{}'); } catch { return {}; } })();
+let viewingReport = null;
+
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function fmtDate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function fmt$(v) {
+  const n = Number(v) || 0;
+  const abs = Math.abs(n).toFixed(2);
+  return (n < 0 ? '-$' : '$') + abs;
+}
+function fmtR(v) {
+  const n = Number(v) || 0;
+  return (n >= 0 ? '+' : '') + n.toFixed(2) + 'R';
+}
+
+async function syncNow() {
+  const btn = document.getElementById('sync-btn');
+  const status = document.getElementById('sync-status');
+  btn.classList.add('spinning');
+  btn.textContent = '↻ Syncing…';
+  status.className = 'sync-status';
+  status.textContent = 'Connecting…';
+
+  // Determine server URL — use stored or derive from current page origin
+  let url = serverUrl;
+  if (!url && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+    url = `${location.protocol}//${location.host}`;
+  }
+  if (!url) {
+    status.className = 'sync-status error';
+    status.textContent = 'No server URL — open this page from your Mac first';
+    btn.classList.remove('spinning');
+    btn.textContent = '↻ Sync';
+    return;
+  }
+
+  try {
+    const res = await fetch(`${url}/data.json`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    localStorage.setItem('tradingData', JSON.stringify(data));
+    localStorage.setItem('serverUrl', url);
+    localStorage.setItem('lastSynced', new Date().toISOString());
+    serverUrl = url;
+    lastSynced = new Date().toISOString();
+    state = data;
+
+    // Fetch reports list and content (for offline access)
+    try {
+      const listRes = await fetch(`${url}/reports`, { cache: 'no-store' });
+      if (listRes.ok) {
+        const { reports: names } = await listRes.json();
+        const reports = {};
+        await Promise.all((names || []).map(async (n) => {
+          try {
+            const r = await fetch(`${url}/reports/${encodeURIComponent(n)}`, { cache: 'no-store' });
+            if (r.ok) reports[n] = await r.text();
+          } catch {}
+        }));
+        localStorage.setItem('reports', JSON.stringify(reports));
+        cachedReports = reports;
+      }
+    } catch {}
+
+    renderAll();
+    status.className = 'sync-status online';
+    status.textContent = '● Live — synced just now';
+  } catch (e) {
+    status.className = 'sync-status error';
+    status.textContent = `✕ Sync failed: ${e.message}`;
+  }
+  btn.classList.remove('spinning');
+  btn.textContent = '↻ Sync';
+}
+
+function loadCached() {
+  const raw = localStorage.getItem('tradingData');
+  if (!raw) return false;
+  try {
+    state = JSON.parse(raw);
+    return true;
+  } catch { return false; }
+}
+
+function updateSyncStatus() {
+  const status = document.getElementById('sync-status');
+  if (!state) {
+    status.className = 'sync-status error';
+    status.textContent = 'No data — tap Sync on WiFi';
+    document.getElementById('no-data').style.display = 'block';
+    return;
+  }
+  document.getElementById('no-data').style.display = 'none';
+  if (lastSynced) {
+    const ago = Math.round((Date.now() - new Date(lastSynced)) / 60000);
+    status.className = 'sync-status offline';
+    status.textContent = `● Cached — synced ${ago < 1 ? 'just now' : ago + 'm ago'}`;
+  }
+}
+
+/* =====================================================================
+   CALCULATION ENGINE (ported from trading-dashboard.html)
+   ===================================================================== */
+
+function tradePnL(t) { return Number(t.pnl) || 0; }
+function tradeR(t) { return Number(t.rMultiple) || 0; }
+function dayPnL(date) { return (state.days[date]?.trades || []).reduce((s,t) => s + tradePnL(t), 0); }
+
+function rangePnL(startDate, endDate) {
+  let total = 0;
+  for (const date in state.days) {
+    if (date >= startDate && date <= endDate) total += dayPnL(date);
+  }
+  return total;
+}
+
+function weekRange(dateStr) {
+  const d = new Date(dateStr + 'T00:00:00');
+  const day = (d.getDay() + 6) % 7;
+  const start = new Date(d); start.setDate(d.getDate() - day);
+  const end = new Date(start); end.setDate(start.getDate() + 6);
+  return [fmtDate(start), fmtDate(end)];
+}
+
+function dayDrawdownStats(date) {
+  const trades = (state.days?.[date]?.trades || []).slice();
+  trades.sort((a,b) => (a.entryTime||'').localeCompare(b.entryTime||''));
+  let cum = 0, peak = 0, cumR = 0, peakR = 0;
+  for (const t of trades) {
+    cum += tradePnL(t);
+    if (cum > peak) peak = cum;
+    cumR += tradeR(t);
+    if (cumR > peakR) peakR = cumR;
+  }
+  return { current: cum, peak, drawdown: Math.max(0, peak-cum), currentR: cumR, peakR, drawdownR: Math.max(0, peakR-cumR) };
+}
+
+function scoreToLetter(s) {
+  if (s >= 95) return 'A+';
+  if (s >= 90) return 'A';
+  if (s >= 85) return 'A-';
+  if (s >= 80) return 'B+';
+  if (s >= 75) return 'B';
+  if (s >= 70) return 'B-';
+  if (s >= 65) return 'C+';
+  if (s >= 60) return 'C';
+  if (s >= 55) return 'C-';
+  if (s >= 50) return 'D';
+  return 'F';
+}
+
+function gradeColor(letter) {
+  if (!letter || letter === '–') return 'var(--muted)';
+  if (letter.startsWith('A')) return 'var(--green)';
+  if (letter.startsWith('B')) return 'var(--amber)';
+  return 'var(--red)';
+}
+
+function computeDayGrade(dateStr) {
+  const day = state.days?.[dateStr];
+  if (!day) return null;
+  const trades = day.trades || [];
+  const opps = day.bestOpps || [];
+  if (trades.length === 0 && opps.length === 0 && !day.preMarket?.watchlist) return null;
+
+  const gradeMap = { A: 100, B: 80, C: 60 };
+  let processScore = 100;
+  if (trades.length) {
+    const sum = trades.reduce((s,t) => s + (gradeMap[t.grade] ?? 75), 0);
+    processScore = sum / trades.length;
+  }
+  const cleanTrades = trades.filter(t => !(t.ruleViolations?.length)).length;
+  const ruleScore = trades.length ? (cleanTrades / trades.length) * 100 : 100;
+  const anyViolation = trades.some(t => t.ruleViolations?.length);
+
+  const dd = dayDrawdownStats(dateStr);
+  const dollarLimit = state.settings?.dailyLossDollar || 0;
+  const rLimit = state.settings?.dailyLossR || 0;
+  let limitScore = 100;
+  if (dollarLimit > 0 && dd.drawdown >= dollarLimit) limitScore = 0;
+  if (rLimit > 0 && dd.drawdownR >= rLimit) limitScore = 0;
+
+  let oppScore = 100;
+  if (opps.length) {
+    const taken = opps.filter(o => o.taken).length;
+    oppScore = (taken / opps.length) * 100;
+  }
+
+  const rawScore = processScore*0.35 + ruleScore*0.35 + limitScore*0.15 + oppScore*0.15;
+  const score = anyViolation ? Math.min(rawScore, 87) : rawScore;
+  return {
+    score: Math.round(score*10)/10,
+    letter: scoreToLetter(score),
+    capped: anyViolation && rawScore > 87,
+    breakdown: { process: Math.round(processScore), ruleAdherence: Math.round(ruleScore), lossLimit: Math.round(limitScore), oppCapture: Math.round(oppScore) },
+    counts: { trades: trades.length, cleanTrades, violations: trades.length - cleanTrades, opps: opps.length, pnl: dd.current },
+  };
+}
+
+function dayConsistency(dateStr) {
+  const day = state.days?.[dateStr];
+  if (!day) return null;
+  const pm = day.preMarket || {};
+  const filledCount = ['watchlist','bias','events','mentalState'].filter(k => (pm[k]||'').trim().length > 0).length;
+  const b1 = filledCount >= 2;
+  const trades = day.trades || [];
+  const b2 = trades.every(t => !(t.ruleViolations?.length));
+  const b3 = (day.freeWrite||'').trim().length > 0 || (trades.length > 0 && trades.every(t => (t.lesson||'').trim().length > 0));
+  const allRules = state.rules || [];
+  const checklist = day.checklist || {};
+  const b4 = allRules.length > 0 && allRules.every(r => checklist[r.id] === true);
+  const score = (b1?1:0)+(b2?1:0)+(b3?1:0)+(b4?1:0);
+  return { score, full: score===4, b1, b2, b3, b4, breakdown: { 'Pre-market': b1, 'Rules clean': b2, 'Reflection': b3, 'Checklist': b4 } };
+}
+
+function consistencyStats(windowDays = 30) {
+  const today = todayStr();
+  const cutoff = new Date(today+'T00:00:00');
+  cutoff.setDate(cutoff.getDate() - (windowDays - 1));
+  const cutoffStr = fmtDate(cutoff);
+  const allDates = Object.keys(state.days).filter(d => d >= cutoffStr && d <= today).sort();
+  const allDatesEver = Object.keys(state.days).sort();
+  let fullDays = 0;
+  const perBehavior = { 'Pre-market': 0, 'Rules clean': 0, 'Reflection': 0, 'Checklist': 0 };
+  for (const d of allDates) {
+    const c = dayConsistency(d);
+    if (!c) continue;
+    if (c.full) fullDays++;
+    for (const k of Object.keys(perBehavior)) if (c.breakdown[k]) perBehavior[k]++;
+  }
+  const rate = allDates.length ? Math.round((fullDays/allDates.length)*100) : 0;
+  const perBehaviorRate = {};
+  for (const k of Object.keys(perBehavior)) {
+    perBehaviorRate[k] = allDates.length ? Math.round((perBehavior[k]/allDates.length)*100) : 0;
+  }
+  let currentStreak = 0;
+  for (let i = allDatesEver.length-1; i >= 0; i--) {
+    const c = dayConsistency(allDatesEver[i]);
+    if (c && c.full) currentStreak++;
+    else break;
+  }
+  let longestStreak = 0, run = 0;
+  for (const d of allDatesEver) {
+    const c = dayConsistency(d);
+    if (c && c.full) { run++; if (run > longestStreak) longestStreak = run; }
+    else run = 0;
+  }
+  return { windowDays, journaledDays: allDates.length, fullDays, rate, perBehavior, perBehaviorRate, currentStreak, longestStreak };
+}
+
+function computeProfitabilityScore(trades, dates) {
+  if (!trades || trades.length === 0) {
+    return { score: 0, letter: '–', winRate: 0, profitFactor: 0, avgR: 0, expectancy: 0, avgDailyGrade: 0, count: 0, wins: 0, losses: 0, breakeven: 0, breakdown: { pfScore: 0, wrScore: 0, arScore: 0, expScore: 0, gradeScore: 0 } };
+  }
+  const pnls = trades.map(tradePnL);
+  const rs = trades.map(tradeR);
+  const wins = pnls.filter(p => p > 0);
+  const losses = pnls.filter(p => p < 0);
+  const breakeven = pnls.filter(p => p === 0).length;
+  const grossWin = wins.reduce((s,p)=>s+p, 0);
+  const grossLoss = Math.abs(losses.reduce((s,p)=>s+p, 0));
+  const profitFactor = grossLoss > 0 ? grossWin/grossLoss : (grossWin > 0 ? Infinity : 0);
+  const winRate = trades.length ? (wins.length/trades.length)*100 : 0;
+  const avgR = rs.reduce((s,r)=>s+r, 0) / trades.length;
+  const avgWin = wins.length ? grossWin/wins.length : 0;
+  const avgLoss = losses.length ? grossLoss/losses.length : 0;
+  const expectancyPerTrade = (winRate/100)*avgWin - ((100-winRate)/100)*avgLoss;
+  const totalRisk = trades.reduce((s,t)=>s+(parseFloat(t.dollarRisk)||0), 0);
+  const avgRiskPerTrade = trades.length ? totalRisk/trades.length : 0;
+  const expectancyR = avgRiskPerTrade > 0 ? expectancyPerTrade/avgRiskPerTrade : 0;
+  const pfClamped = Number.isFinite(profitFactor) ? Math.min(profitFactor, 3) : 3;
+  const pfScore = (pfClamped/3)*100;
+  const wrScore = Math.min((winRate/60)*100, 100);
+  const arScore = Math.max(0, Math.min(((avgR+0.5)/1.5)*100, 100));
+  const expScore = Math.max(0, Math.min(((expectancyR+0.5)/1.5)*100, 100));
+  let gradeScore = 0, gradedDays = 0, avgDailyGrade = 0;
+  if (Array.isArray(dates) && dates.length) {
+    let sum = 0;
+    for (const d of dates) { const g = computeDayGrade(d); if (g) { sum += g.score; gradedDays++; } }
+    if (gradedDays > 0) { avgDailyGrade = sum/gradedDays; gradeScore = avgDailyGrade; }
+    else gradeScore = 100;
+  } else { gradeScore = 100; }
+  const score = pfScore*0.25 + wrScore*0.20 + arScore*0.20 + expScore*0.15 + gradeScore*0.20;
+  return {
+    score: Math.round(score*10)/10,
+    letter: scoreToLetter(score),
+    winRate: Math.round(winRate*10)/10,
+    profitFactor: Number.isFinite(profitFactor) ? Math.round(profitFactor*100)/100 : null,
+    avgR: Math.round(avgR*100)/100,
+    expectancy: Math.round(expectancyPerTrade*100)/100,
+    avgDailyGrade: Math.round(avgDailyGrade*10)/10,
+    gradedDays, count: trades.length, wins: wins.length, losses: losses.length, breakeven,
+    breakdown: { pfScore: Math.round(pfScore), wrScore: Math.round(wrScore), arScore: Math.round(arScore), expScore: Math.round(expScore), gradeScore: Math.round(gradeScore) },
+  };
+}
+
+function allTradesFlat() {
+  return Object.values(state.days).flatMap(d => d.trades || []);
+}
+function tradeDatesInRange(s, e) {
+  return Object.keys(state.days).filter(d => d >= s && d <= e && (state.days[d].trades||[]).length > 0);
+}
+function tradesInRange(s, e) {
+  return Object.keys(state.days).filter(d => d >= s && d <= e).flatMap(d => state.days[d].trades||[]);
+}
+function allTradeDates() {
+  return Object.keys(state.days).filter(d => (state.days[d].trades||[]).length > 0);
+}
+
+/* =====================================================================
+   RENDER — HOME
+   ===================================================================== */
+function renderHome() {
+  const today = todayStr();
+  const day = state.days?.[today] || {};
+  const trades = day.trades || [];
+  const pnl = dayPnL(today);
+  const acct = state.settings?.accountSize || 1000;
+  const pnlPct = (pnl / acct) * 100;
+  const lossDollar = state.settings?.dailyLossDollar || 100;
+  const dd = dayDrawdownStats(today);
+  const remaining = Math.max(0, lossDollar - dd.drawdown);
+  const wins = trades.filter(t => tradePnL(t) > 0).length;
+  const winRate = trades.length ? (wins / trades.length * 100) : 0;
+  const grade = computeDayGrade(today);
+  const stats30 = consistencyStats(30);
+
+  // Week & month PnL
+  const [wkStart, wkEnd] = weekRange(today);
+  const wkPnL = rangePnL(wkStart, wkEnd);
+  const moStart = today.slice(0,7)+'-01';
+  const moPnL = rangePnL(moStart, today.slice(0,7)+'-31');
+
+  // Most recent graded day if no trades today
+  let gradeDate = today, displayGrade = grade;
+  if (!grade) {
+    const dates = Object.keys(state.days).sort().reverse();
+    for (const d of dates) {
+      const g = computeDayGrade(d);
+      if (g) { gradeDate = d; displayGrade = g; break; }
+    }
+  }
+
+  document.getElementById('home-content').innerHTML = `
+    <div class="page-title">Today · ${today}</div>
+
+    <!-- Primary stats -->
+    <div class="card">
+      <div class="stat-grid">
+        <div class="stat-box">
+          <div class="stat-label">Day P&L</div>
+          <div class="stat-value ${pnl >= 0 ? 'green' : 'red'}">${fmt$(pnl)}</div>
+          <div class="stat-sub ${pnl >= 0 ? 'green' : 'red'}">${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}%</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Daily Grade${gradeDate !== today ? ' <span style="font-size:9px">(recent)</span>' : ''}</div>
+          <div class="stat-value" style="color:${gradeColor(displayGrade?.letter)}">${displayGrade?.letter || '–'}</div>
+          <div class="stat-sub muted">${displayGrade ? displayGrade.score + '/100' + (displayGrade.capped ? ' · capped' : '') : 'no data'}</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Loss Limit Left</div>
+          <div class="stat-value ${remaining < lossDollar * 0.25 ? 'red' : remaining < lossDollar * 0.5 ? 'amber' : 'blue'}">${fmt$(remaining)}</div>
+          <div class="stat-sub muted">of ${fmt$(lossDollar)}</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Streak</div>
+          <div class="stat-value ${stats30.currentStreak > 0 ? 'green' : 'muted'}">${stats30.currentStreak}</div>
+          <div class="stat-sub muted">4/4 days</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Today trades -->
+    <div class="card">
+      <div class="card-title">Today's Trades</div>
+      <div class="stat-grid-3" style="margin-bottom:${trades.length ? '12px' : '0'}">
+        <div class="stat-box">
+          <div class="stat-label">Trades</div>
+          <div class="stat-value sm">${trades.length}</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Win Rate</div>
+          <div class="stat-value sm ${winRate >= 50 ? 'green' : 'red'}">${trades.length ? winRate.toFixed(0) + '%' : '–'}</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Avg R</div>
+          <div class="stat-value sm ${trades.length && trades.reduce((s,t)=>s+tradeR(t),0)/trades.length >= 0 ? 'green' : 'red'}">${trades.length ? fmtR(trades.reduce((s,t)=>s+tradeR(t),0)/trades.length) : '–'}</div>
+        </div>
+      </div>
+      ${trades.length === 0 ? '<div class="empty">No trades logged today</div>' : trades.map(t => `
+        <div class="trade-row">
+          <div class="trade-row-top">
+            <div>
+              <span class="trade-ticker">${t.ticker}</span>
+              <span class="muted" style="font-size:12px; margin-left:6px;">${t.direction} ${t.instrument}</span>
+            </div>
+            <div class="trade-pnl ${tradePnL(t) >= 0 ? 'green' : 'red'}">${fmt$(tradePnL(t))}</div>
+          </div>
+          <div class="trade-meta">
+            ${t.entryTime || ''}${t.exitTime ? ' → ' + t.exitTime : ''} &nbsp;·&nbsp;
+            ${fmtR(tradeR(t))} &nbsp;·&nbsp;
+            Grade: <span style="color:${gradeColor(t.grade)}">${t.grade || '–'}</span>
+            ${t.ruleViolations?.length ? ' &nbsp;·&nbsp; <span style="color:var(--red)">⚠ violation</span>' : ''}
+          </div>
+        </div>
+      `).join('')}
+    </div>
+
+    <!-- Week / Month -->
+    <div class="card">
+      <div class="card-title">Period P&L</div>
+      <div class="stat-grid">
+        <div class="stat-box">
+          <div class="stat-label">This Week</div>
+          <div class="stat-value ${wkPnL >= 0 ? 'green' : 'red'} sm">${fmt$(wkPnL)}</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">This Month</div>
+          <div class="stat-value ${moPnL >= 0 ? 'green' : 'red'} sm">${fmt$(moPnL)}</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pre-market plan -->
+    ${(day.preMarket?.watchlist || day.preMarket?.bias) ? `
+    <div class="card">
+      <div class="card-title">Pre-Market Plan</div>
+      ${day.preMarket?.bias ? `<div style="margin-bottom:10px;"><div class="stat-label">Bias</div><div style="font-size:13px; margin-top:4px;">${esc(day.preMarket.bias)}</div></div>` : ''}
+      ${day.preMarket?.mentalState ? `<div style="margin-bottom:10px;"><div class="stat-label">Mental State</div><div style="font-size:13px; margin-top:4px;">${esc(day.preMarket.mentalState)}</div></div>` : ''}
+      ${day.preMarket?.watchlist ? `<div><div class="stat-label">Watchlist Notes</div><div class="pm-text" style="margin-top:4px;">${esc(day.preMarket.watchlist)}</div></div>` : ''}
+    </div>
+    ` : ''}
+  `;
+}
+
+/* =====================================================================
+   RENDER — PERFORMANCE
+   ===================================================================== */
+function renderPerformance() {
+  const today = todayStr();
+  const goals = state.goals || {};
+  const [wkStart, wkEnd] = weekRange(today);
+  const wkPnL = rangePnL(wkStart, wkEnd);
+  const moStart = today.slice(0,7)+'-01';
+  const moPnL = rangePnL(moStart, today.slice(0,7)+'-31');
+  const yrStart = today.slice(0,4)+'-01-01';
+  const yrPnL = rangePnL(yrStart, today.slice(0,4)+'-12-31');
+
+  const allT = allTradesFlat();
+  const allD = allTradeDates();
+  const allScore = computeProfitabilityScore(allT, allD);
+
+  const cutoff = new Date(today+'T00:00:00');
+  cutoff.setDate(cutoff.getDate() - 30);
+  const cutoffStr = fmtDate(cutoff);
+  const recentT = tradesInRange(cutoffStr, today);
+  const recentD = tradeDatesInRange(cutoffStr, today);
+  const recentScore = computeProfitabilityScore(recentT, recentD);
+
+  const goalRow = (label, val, target) => {
+    if (!target) return '';
+    const pct = Math.max(0, Math.min(100, (val/target)*100));
+    const hit = val >= target;
+    const neg = val < 0;
+    return `<div class="goal-row">
+      <div class="goal-header">
+        <span>${label}</span>
+        <span class="mono ${val >= 0 ? 'green' : 'red'}">${fmt$(val)} <span class="muted" style="font-size:11px;">${pct.toFixed(0)}%</span></span>
+      </div>
+      <div class="goal-bar-bg"><div class="goal-bar-fill ${hit ? 'hit' : neg ? 'neg' : ''}" style="width:${pct}%"></div></div>
+    </div>`;
+  };
+
+  const fmtPF = (pf) => pf === null ? '∞' : pf === 0 ? '0.00' : pf.toFixed(2);
+  const pfColor = (pf) => pf === null ? 'green' : pf >= 1.5 ? 'green' : pf >= 1 ? 'amber' : 'red';
+
+  const profBlock = (s, title) => `
+    <div class="card" style="margin-bottom:12px;">
+      <div class="card-title">${title}</div>
+      ${s.count === 0 ? '<div class="empty">No trades in this window</div>' : `
+        <div style="display:flex; align-items:center; gap:16px; margin-bottom:14px;">
+          <div class="score-letter" style="color:${gradeColor(s.letter)}">${s.letter}</div>
+          <div>
+            <div style="font-size:28px; font-weight:700; font-family:'SF Mono',monospace;" class="mono">${s.score}<span class="muted" style="font-size:14px;">/100</span></div>
+            <div style="font-size:12px; color:var(--muted);">${s.wins}W · ${s.losses}L${s.breakeven ? ` · ${s.breakeven}BE` : ''} · ${s.count} trades</div>
+          </div>
+        </div>
+        <div class="prof-grid">
+          <div class="prof-item">
+            <div class="prof-label">Win Rate</div>
+            <div class="prof-val ${s.winRate >= 50 ? 'green' : 'red'}">${s.winRate.toFixed(1)}%</div>
+          </div>
+          <div class="prof-item">
+            <div class="prof-label">Profit Factor</div>
+            <div class="prof-val ${pfColor(s.profitFactor)}">${fmtPF(s.profitFactor)}</div>
+          </div>
+          <div class="prof-item">
+            <div class="prof-label">Avg R</div>
+            <div class="prof-val ${s.avgR >= 0 ? 'green' : 'red'}">${fmtR(s.avgR)}</div>
+          </div>
+          <div class="prof-item">
+            <div class="prof-label">Expectancy</div>
+            <div class="prof-val ${s.expectancy >= 0 ? 'green' : 'red'}">${fmt$(s.expectancy)}</div>
+          </div>
+          <div class="prof-item">
+            <div class="prof-label">Avg Grade</div>
+            <div class="prof-val">${s.avgDailyGrade > 0 ? s.avgDailyGrade.toFixed(1) : '–'}</div>
+          </div>
+        </div>
+        <div class="score-components">
+          <div class="score-comp"><div class="score-comp-label">PF</div><div class="score-comp-val">${s.breakdown.pfScore}</div></div>
+          <div class="score-comp"><div class="score-comp-label">WR</div><div class="score-comp-val">${s.breakdown.wrScore}</div></div>
+          <div class="score-comp"><div class="score-comp-label">Avg R</div><div class="score-comp-val">${s.breakdown.arScore}</div></div>
+          <div class="score-comp"><div class="score-comp-label">Exp</div><div class="score-comp-val">${s.breakdown.expScore}</div></div>
+          <div class="score-comp"><div class="score-comp-label">Grade</div><div class="score-comp-val">${s.breakdown.gradeScore}</div></div>
+        </div>
+      `}
+    </div>
+  `;
+
+  document.getElementById('perf-content').innerHTML = `
+    <div class="page-title">Performance</div>
+
+    <div class="card">
+      <div class="card-title">Goal Progress</div>
+      ${goalRow('Weekly', wkPnL, goals.weekly)}
+      ${goalRow('Monthly', moPnL, goals.monthly)}
+      ${goalRow('Annual', yrPnL, goals.annual)}
+      ${!goals.weekly && !goals.monthly && !goals.annual ? '<div class="empty">No goals set</div>' : ''}
+    </div>
+
+    ${profBlock(allScore, 'Profitability Score — All-Time')}
+    ${profBlock(recentScore, 'Profitability Score — Last 30 Days')}
+
+    <div class="card">
+      <div class="card-title">Equity Curve</div>
+      <div class="chart-box"><canvas id="equity-chart"></canvas></div>
+    </div>
+  `;
+
+  // Equity curve chart
+  if (equityChart) { equityChart.destroy(); equityChart = null; }
+  const dates = Object.keys(state.days).sort();
+  let cum = 0;
+  const equityData = dates.map(d => { cum += dayPnL(d); return { x: d, y: cum }; });
+  const ctx = document.getElementById('equity-chart');
+  if (ctx && equityData.length > 0) {
+    equityChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: equityData.map(p => p.x),
+        datasets: [{
+          label: 'Cumulative P&L',
+          data: equityData.map(p => p.y),
+          borderColor: '#ffa726',
+          backgroundColor: 'rgba(255,167,38,0.12)',
+          fill: true,
+          tension: 0.25,
+          pointRadius: 3,
+          pointBackgroundColor: equityData.map(p => p.y >= 0 ? '#26d07c' : '#ef5350'),
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { color: '#8a93a0', maxTicksLimit: 5, font: { size: 10 } }, grid: { color: '#2a313b' } },
+          y: { ticks: { color: '#8a93a0', font: { size: 10 } }, grid: { color: '#2a313b' } },
+        },
+      },
+    });
+  }
+}
+
+/* =====================================================================
+   RENDER — CONSISTENCY
+   ===================================================================== */
+function renderConsistency() {
+  const today = todayStr();
+  const stats30 = consistencyStats(30);
+  const stats90 = consistencyStats(90);
+
+  // Build 90-day heatmap
+  const cutoff = new Date(today+'T00:00:00');
+  cutoff.setDate(cutoff.getDate() - 89);
+  const weekday = cutoff.getDay();
+  cutoff.setDate(cutoff.getDate() - weekday);
+
+  const weeks = [];
+  for (let i = 0; i < 14; i++) {
+    const weekDays = [];
+    let monthLabel = null;
+    for (let j = 0; j < 7; j++) {
+      const d = new Date(cutoff);
+      d.setDate(cutoff.getDate() + i*7 + j);
+      const ds = fmtDate(d);
+      const c = dayConsistency(ds);
+      if (j === 0 && d.getDate() <= 7) monthLabel = d.toLocaleString(undefined, { month: 'short' });
+      weekDays.push({ date: ds, dayOfMonth: d.getDate(), score: c?.score ?? null, future: ds > today });
+    }
+    weeks.push({ days: weekDays, monthLabel });
+  }
+
+  const colorFor = (s, future) => {
+    if (future || s === null) return 'var(--bg-3)';
+    if (s === 0) return 'rgba(239,83,80,0.3)';
+    if (s === 1) return 'rgba(255,167,38,0.35)';
+    if (s === 2) return 'rgba(255,167,38,0.6)';
+    if (s === 3) return 'rgba(38,208,124,0.5)';
+    return 'rgba(38,208,124,0.9)';
+  };
+  const textFor = (s, future) => future || s === null ? 'transparent' : s >= 3 ? '#0d0f12' : 'var(--text)';
+
+  const dayHeaders = ['S','M','T','W','T','F','S'];
+
+  // New orientation: rows = weeks, columns = days. Months on the left, days on top.
+  let hmHtml = `<div class="heatmap-grid" style="grid-template-columns: 32px repeat(7, 1fr);">`;
+  // Top-left blank
+  hmHtml += '<div></div>';
+  // Day-of-week headers (top row)
+  hmHtml += dayHeaders.map(d => `<div class="hm-day-label">${d}</div>`).join('');
+  // Each row = one week
+  for (const w of weeks) {
+    hmHtml += `<div class="hm-month-label">${w.monthLabel || ''}</div>`;
+    for (const d of w.days) {
+      hmHtml += `<div class="hm-cell" style="background:${colorFor(d.score, d.future)}; color:${textFor(d.score, d.future)}; ${d.date === today ? 'box-shadow: 0 0 0 2px var(--amber);' : ''}" title="${d.date}${d.score !== null && !d.future ? ' — '+d.score+'/4' : ''}">${d.score !== null && !d.future ? d.score : ''}</div>`;
+    }
+  }
+  hmHtml += '</div>';
+
+  // Behavior breakdown
+  const behaviorHtml = Object.entries(stats30.perBehaviorRate).map(([name, rate]) => {
+    const count = stats30.perBehavior[name];
+    const color = rate >= 80 ? 'var(--green)' : rate >= 50 ? 'var(--amber)' : 'var(--red)';
+    return `<div class="behavior-row">
+      <div class="behavior-header">
+        <span class="behavior-name">${name}</span>
+        <span class="behavior-rate" style="color:${color}">${rate}% <span class="muted">(${count}/${stats30.journaledDays})</span></span>
+      </div>
+      <div class="goal-bar-bg"><div style="height:100%; background:${color}; width:${rate}%; border-radius:4px; transition:width 0.3s;"></div></div>
+    </div>`;
+  }).join('');
+
+  // Grade history table (last 10 journaled days)
+  const recentDays = Object.keys(state.days).sort().reverse().slice(0, 10);
+  const gradeRows = recentDays.map(d => {
+    const g = computeDayGrade(d);
+    const c = dayConsistency(d);
+    const pnl = dayPnL(d);
+    if (!g && !c) return '';
+    return `<div style="display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--border);">
+      <span class="mono muted" style="font-size:12px;">${d}</span>
+      <span style="font-size:13px; font-weight:700; color:${gradeColor(g?.letter)}">${g?.letter || '–'}</span>
+      <span class="mono ${pnl >= 0 ? 'green' : 'red'}" style="font-size:13px;">${fmt$(pnl)}</span>
+      <span class="mono" style="font-size:13px; color:${c ? (c.score >= 4 ? 'var(--green)' : c.score >= 2 ? 'var(--amber)' : 'var(--red)') : 'var(--muted)'};">${c ? c.score+'/4' : '–'}</span>
+    </div>`;
+  }).filter(Boolean).join('');
+
+  document.getElementById('cons-content').innerHTML = `
+    <div class="page-title">Consistency</div>
+
+    <div class="card">
+      <div class="card-title">Snapshot</div>
+      <div class="stat-grid">
+        <div class="stat-box">
+          <div class="stat-label">Current Streak</div>
+          <div class="stat-value lg ${stats30.currentStreak > 0 ? 'green' : 'muted'}">${stats30.currentStreak}</div>
+          <div class="stat-sub muted">4/4 days</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Longest Streak</div>
+          <div class="stat-value lg">${stats30.longestStreak}</div>
+          <div class="stat-sub muted">all-time</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">30-Day Rate</div>
+          <div class="stat-value ${stats30.rate >= 80 ? 'green' : stats30.rate >= 50 ? 'amber' : 'red'}">${stats30.rate}%</div>
+          <div class="stat-sub muted">${stats30.fullDays}/${stats30.journaledDays}</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">90-Day Rate</div>
+          <div class="stat-value ${stats90.rate >= 80 ? 'green' : stats90.rate >= 50 ? 'amber' : 'red'}">${stats90.rate}%</div>
+          <div class="stat-sub muted">${stats90.fullDays}/${stats90.journaledDays}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Behaviors — Last 30 Days</div>
+      ${behaviorHtml || '<div class="empty">No data</div>'}
+    </div>
+
+    <div class="card">
+      <div class="card-title">90-Day Heatmap</div>
+      <p style="font-size:11px; color:var(--muted); margin-bottom:10px;">Number = behaviors hit (0–4). Today outlined in amber.</p>
+      <div class="heatmap-wrap">${hmHtml}</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Recent Days</div>
+      <div style="display:flex; justify-content:space-between; padding:0 0 6px; font-size:10px; color:var(--muted); font-weight:700; text-transform:uppercase;">
+        <span>Date</span><span>Grade</span><span>P&L</span><span>Behaviors</span>
+      </div>
+      ${gradeRows || '<div class="empty">No data</div>'}
+    </div>
+  `;
+}
+
+/* =====================================================================
+   RENDER — REPORTS
+   ===================================================================== */
+function renderReports() {
+  const el = document.getElementById('reports-content');
+  const names = Object.keys(cachedReports).sort().reverse();
+
+  if (viewingReport && cachedReports[viewingReport]) {
+    const md = cachedReports[viewingReport];
+    const html = (typeof marked !== 'undefined') ? marked.parse(md) : `<pre>${esc(md)}</pre>`;
+    el.innerHTML = `
+      <button class="back-btn" onclick="viewingReport=null; renderReports();">← All Reports</button>
+      <div class="card"><div class="md-body">${html}</div></div>
+    `;
+    document.getElementById('content').scrollTop = 0;
+    return;
+  }
+
+  if (names.length === 0) {
+    el.innerHTML = `
+      <div class="page-title">Reports</div>
+      <div class="card"><div class="empty">No reports cached yet. Tap Sync while connected to your Mac on WiFi.</div></div>
+    `;
+    return;
+  }
+
+  // Group by type
+  const groups = { 'AI Daily Reports': [], 'Heuristic Daily Reports': [], 'Weekly Reports': [], 'Other': [] };
+  for (const n of names) {
+    if (n.startsWith('daily-ai-')) groups['AI Daily Reports'].push(n);
+    else if (n.startsWith('daily-')) groups['Heuristic Daily Reports'].push(n);
+    else if (n.startsWith('weekly-')) groups['Weekly Reports'].push(n);
+    else groups['Other'].push(n);
+  }
+
+  const formatName = (n) => {
+    const base = n.replace(/\.md$/, '');
+    if (base.startsWith('daily-ai-')) return base.slice(9);
+    if (base.startsWith('daily-')) return base.slice(6);
+    if (base.startsWith('weekly-')) return 'Week ' + base.slice(7).replace('_to_', ' → ');
+    return base;
+  };
+
+  let html = `<div class="page-title">Reports</div>`;
+  for (const [groupName, items] of Object.entries(groups)) {
+    if (!items.length) continue;
+    html += `<div class="card"><div class="card-title">${groupName} (${items.length})</div>`;
+    for (const n of items) {
+      html += `<div class="report-row" onclick="openReport('${esc(n)}')">
+        <div>
+          <div class="report-name">${formatName(n)}</div>
+          <div class="report-date">${esc(n)}</div>
+        </div>
+        <span class="report-arrow">›</span>
+      </div>`;
+    }
+    html += `</div>`;
+  }
+  el.innerHTML = html;
+}
+
+function openReport(name) {
+  viewingReport = name;
+  renderReports();
+}
+
+/* =====================================================================
+   TABS & UTIL
+   ===================================================================== */
+function esc(s) {
+  if (!s) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function switchTab(tab) {
+  activeTab = tab;
+  if (tab !== 'reports') viewingReport = null;
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + tab).classList.add('active');
+  document.getElementById('nav-' + tab).classList.add('active');
+  if (tab === 'reports') { renderReports(); return; }
+  if (state) {
+    if (tab === 'home') renderHome();
+    else if (tab === 'performance') renderPerformance();
+    else if (tab === 'consistency') renderConsistency();
+  }
+}
+
+function renderAll() {
+  document.getElementById('no-data').style.display = 'none';
+  if (activeTab === 'home') renderHome();
+  else if (activeTab === 'performance') renderPerformance();
+  else if (activeTab === 'consistency') renderConsistency();
+  else if (activeTab === 'reports') renderReports();
+}
+
+/* =====================================================================
+   INIT
+   ===================================================================== */
+async function init() {
+  // Register service worker
+  if ('serviceWorker' in navigator) {
+    try { await navigator.serviceWorker.register('/sw.js'); } catch(e) {}
+  }
+
+  // Load cached data immediately
+  const hasCached = loadCached();
+
+  if (hasCached) {
+    updateSyncStatus();
+    renderAll();
+  }
+
+  // Auto-sync on open if online
+  if (navigator.onLine) {
+    await syncNow();
+  } else {
+    updateSyncStatus();
+    if (!hasCached) {
+      document.getElementById('sync-status').textContent = 'Offline — no cached data';
+      document.getElementById('no-data').style.display = 'block';
+    }
+  }
+}
+
+window.addEventListener('load', init);
+</script>
+</body>
+</html>
